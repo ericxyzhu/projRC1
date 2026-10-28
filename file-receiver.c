@@ -52,7 +52,7 @@ int main(int argc, char *argv[]) {
   }
   fprintf(stderr, "Receiving on port: %d\n", port);
 
-  uint32_t seq_num = 0;
+  uint32_t seq_num = 1;
   ack_pkt_t ack_pkt;
   ssize_t len;
   ssize_t last_len = MAX_CHUNK_SIZE + offsetof(data_pkt_t, data);
@@ -72,6 +72,7 @@ int main(int argc, char *argv[]) {
     } 
     printf("Received segment %d, size %ld.\n", ntohl(data_pkt.seq_num), len);
     last_len = len;
+    
 
     // Prepare ackowledgement.
     ack_pkt.seq_num = htonl(seq_num++);
@@ -80,8 +81,7 @@ int main(int argc, char *argv[]) {
     ssize_t sent_len =
         sendto(sockfd, &ack_pkt, sizeof(ack_pkt), 0,
                (struct sockaddr *)&src_addr, sizeof(src_addr));
-    printf("Sending acknowledgement %d, size %ld.\n", ntohl(ack_pkt.seq_num),
-           sizeof(ack_pkt));
+    printf("Sending acknowledgement seq_num %d.\n", ntohl(ack_pkt.seq_num));
     if (sent_len != sizeof(ack_pkt)) {
       fprintf(stderr, "Truncated acknowledgement packet.\n");
       exit(EXIT_FAILURE);
@@ -89,7 +89,7 @@ int main(int argc, char *argv[]) {
 
     // Write data to file.
     fwrite(data_pkt.data, 1, len - offsetof(data_pkt_t, data), file);
-  } while (len != -1);//while (len == sizeof(data_pkt_t));
+  } while (len == sizeof(data_pkt_t));
 
   // Clean up and exit.
   close(sockfd);
