@@ -20,40 +20,92 @@ void sendsegment(struct sockaddr_in srv_addr, int sockfd, data_pkt_t data_pkt, i
   sleep(1);
 }
 
-uint32_t receiveack(int sockfd){
+ack_pkt_t receiveack(int sockfd){
   struct sockaddr_in src_addr;
   ack_pkt_t ack_pkt;
   ssize_t ack_len =
       recvfrom(sockfd, &ack_pkt, sizeof(ack_pkt), 0,
                 (struct sockaddr *)&src_addr, &(socklen_t){sizeof(src_addr)});
   if (ack_len != -1)
-  printf("Received acknowledgement seq_num %d, size %ld.\n", ntohl(ack_pkt.seq_num), ack_len);
-  else return -1;
-  return ntohl(ack_pkt.seq_num);
+  printf("Received acknowledgement seq_num %d, size %ld, sel_acks %d.\n", ntohl(ack_pkt.seq_num), ack_len, ntohl(ack_pkt.selective_acks));
+  if (ack_len == -1){
+    ack_pkt.seq_num = ntohl(0);
+    ack_pkt.selective_acks = ntohl(0);
+  }
+  return ack_pkt;
 }
 
 void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_size){
   uint32_t seq_num = 0;
   data_pkt_t data_pkt;
   size_t data_len;
-  uint32_t last_ack = 0;
+  uint32_t last_ack = -1;
+  uint32_t base = 0;
+  uint32_t dup_ack_cnt = 0;
+  uint32_t selective_acks = 0;
+  ack_pkt_t ack;
   //ssize_t ack_len;
   do { // Generate segments from file, until the the end of the file.
-    while(seq_num < last_ack + window_size){
-    // Prepare data segment.
-    data_pkt.seq_num = htonl(seq_num++);
+    if (selective_acks % 2 == 1){
+      seq_num++;
+      selective_acks = selective_acks >> 1;
+      base++;
+      continue;
+    }
+    while(seq_num < base + window_size){
+      /*if (seq_num==3){
+        seq_num++;
+        continue;
+      }
+      if (seq_num == 7){
+        seq_num = 3;
+        continue;
+      }*/
 
-    // Load data from file.
-    data_len = fread(data_pkt.data, 1, sizeof(data_pkt.data), file);
+      // Prepare data segment.
+      data_pkt.seq_num = htonl(seq_num++);
 
-    // Send segment.
+      // Load data from file.
+      data_len = fread(data_pkt.data, 1, sizeof(data_pkt.data), file);
+
+      // Send segment.
       sendsegment(srv_addr, sockfd, data_pkt, data_len);
     }
     // Receive acknowledgement.
-    last_ack = receiveack(sockfd);
+    ack = receiveack(sockfd);
+    
+    // Timeout handling.
+    if (ack.seq_num == 0){
+      seq_num = base;
+      continue;
+    }
+
+    selective_acks = ack.selective_acks;
+
+    // Detect duplicate acknowledgements.
+    if (ack.seq_num == last_ack){
+      dup_ack_cnt++;
+    } else {
+      dup_ack_cnt = 0;
+    }
+
+    // Advance sending window.
+    //printf("%d %d\n", ntohl(ack.seq_num), base);
+    if (ack.seq_num >= base + 1){
+      base++;
+    }
+
+    // Fast retransmission after 3 duplicate acknowledgements.
+    if (dup_ack_cnt == 3){
+      seq_num = ack.seq_num;
+      continue;
+    }
+
+    last_ack = ack.seq_num;
   } while (!(feof(file) && data_len < sizeof(data_pkt.data)));
-  while(last_ack != -1){
-    last_ack = receiveack(sockfd);
+  while(last_ack != 0){
+    ack = receiveack(sockfd);
+    last_ack = ack.seq_num;
   }
 
 }
