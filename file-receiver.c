@@ -19,6 +19,8 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
     uint32_t selective_acks = 0;
     do { // Iterate over segments, until last the segment is detected.
       // Receive segment.
+      //printf("recv_base: %ld\n", recv_base);
+      //printf("seq_num: %d\n", seq_num);
       struct sockaddr_in src_addr;
       data_pkt_t data_pkt;
       len =
@@ -31,45 +33,48 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
         }
         continue;
       } 
-      printf("Received segment %d, size %ld.\n", ntohl(data_pkt.seq_num), len);
+      printf("Receiver: Received segment %d, size %ld.\n", ntohl(data_pkt.seq_num), len);
       seq_num = ntohl(data_pkt.seq_num);
 
-      // Check if the packet is in the valid window.
-      if (seq_num < recv_base || seq_num >= recv_base + window_size){
-        continue; 
-      }
-
       // Check if the packet is in correct order.
+      //if (seq_num < recv_base/* || seq_num >= recv_base + window_size*/) continue;
       if (seq_num == recv_base){
         recv_base++;
-        selective_acks = selective_acks >> 1;
+        if (selective_acks != 0) selective_acks = selective_acks >> 1;
         while (selective_acks % 2 == 1){
           recv_base++;
-          selective_acks = selective_acks >> 1;
+          if (selective_acks != 0) selective_acks = selective_acks >> 1;
         }
+        //printf("sel_ack: %d\n", selective_acks);
       } else {
-        int pos = seq_num - recv_base;
-        selective_acks = selective_acks | (1<<pos);
+        // Check if the packet is in the valid window.
+        if (seq_num > recv_base && seq_num < recv_base + window_size){
+          int pos = seq_num - recv_base;
+          selective_acks = selective_acks | (1<<pos);
+        } 
       }
       last_len = len;
+
+      // Move file pointer to correct place.
+      fseek(file, seq_num * sizeof(data_pkt.data), SEEK_SET);
       
       // Write data to file.
       fwrite(data_pkt.data, 1, len - offsetof(data_pkt_t, data), file);
-
+      
       // Prepare ackowledgement.
-      ack_pkt.seq_num = ntohl(recv_base);
-      ack_pkt.selective_acks = ntohl(selective_acks);
+      ack_pkt.seq_num = htonl(recv_base);
+      ack_pkt.selective_acks = htonl(selective_acks);
 
       // Send acknowledgement.
       ssize_t sent_len =
           sendto(sockfd, &ack_pkt, sizeof(ack_pkt), 0,
                 (struct sockaddr *)&src_addr, sizeof(src_addr));
-      printf("Sending acknowledgement seq_num %d.\n", ntohl(ack_pkt.seq_num));
+      printf("Receiver: Sending acknowledgement seq_num %d.\n", ntohl(ack_pkt.seq_num));
       if (sent_len != sizeof(ack_pkt)) {
         fprintf(stderr, "Truncated acknowledgement packet.\n");
         exit(EXIT_FAILURE);
       }
-    } while (len == sizeof(data_pkt_t) || selective_acks != 0);
+    } while (len == sizeof(data_pkt_t) || recv_base <= seq_num);
 }
 
 int main(int argc, char *argv[]) {

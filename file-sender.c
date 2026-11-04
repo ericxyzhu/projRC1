@@ -11,13 +11,13 @@ void sendsegment(struct sockaddr_in srv_addr, int sockfd, data_pkt_t data_pkt, i
   ssize_t sent_len =
       sendto(sockfd, &data_pkt, offsetof(data_pkt_t, data) + data_len, 0,
               (struct sockaddr *)&srv_addr, sizeof(srv_addr));
-  printf("Sending segment %d, size %ld.\n", ntohl(data_pkt.seq_num),
+  printf("Sender: Sending segment %d, size %ld.\n", ntohl(data_pkt.seq_num),
           offsetof(data_pkt_t, data) + data_len);
   if (sent_len != offsetof(data_pkt_t, data) + data_len) {
     fprintf(stderr, "Truncated packet.\n");
     exit(EXIT_FAILURE);
   }  
-  sleep(1);
+  //sleep(1);
 }
 
 ack_pkt_t receiveack(int sockfd){
@@ -26,12 +26,12 @@ ack_pkt_t receiveack(int sockfd){
   ssize_t ack_len =
       recvfrom(sockfd, &ack_pkt, sizeof(ack_pkt), 0,
                 (struct sockaddr *)&src_addr, &(socklen_t){sizeof(src_addr)});
-  if (ack_len != -1)
-  printf("Received acknowledgement seq_num %d, size %ld, sel_acks %d.\n", ntohl(ack_pkt.seq_num), ack_len, ntohl(ack_pkt.selective_acks));
   if (ack_len == -1){
     ack_pkt.seq_num = ntohl(0);
     ack_pkt.selective_acks = ntohl(0);
   }
+  //if (ack_len != -1)
+  printf("Sender: Received acknowledgement seq_num %d, size %ld, sel_acks %d.\n", ntohl(ack_pkt.seq_num), ack_len, ntohl(ack_pkt.selective_acks));
   return ack_pkt;
 }
 
@@ -53,14 +53,8 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
       continue;
     }
     while(seq_num < base + window_size){
-      /*if (seq_num==3){
-        seq_num++;
-        continue;
-      }
-      if (seq_num == 7){
-        seq_num = 3;
-        continue;
-      }*/
+      // Move file pointer to correct place.
+      fseek(file, seq_num * sizeof(data_pkt.data), SEEK_SET);
 
       // Prepare data segment.
       data_pkt.seq_num = htonl(seq_num++);
@@ -73,39 +67,49 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
     }
     // Receive acknowledgement.
     ack = receiveack(sockfd);
+    //printf("ack.seq_num: %d\n", ntohl(ack.seq_num));
     
     // Timeout handling.
-    if (ack.seq_num == 0){
+    if (ntohl(ack.seq_num) == 0){
+      printf("Sender: Timeout - No acknowledgement received\n");
       seq_num = base;
+      data_len = sizeof(data_pkt.data); // To avoid the loop ending when EOF.
       continue;
     }
 
     selective_acks = ack.selective_acks;
 
     // Detect duplicate acknowledgements.
-    if (ack.seq_num == last_ack){
+    if (ntohl(ack.seq_num) == last_ack){
       dup_ack_cnt++;
+      data_len = sizeof(data_pkt.data);
     } else {
       dup_ack_cnt = 0;
     }
 
     // Advance sending window.
     //printf("%d %d\n", ntohl(ack.seq_num), base);
-    if (ack.seq_num >= base + 1){
+    if (ntohl(ack.seq_num) >= base + 1){
       base++;
     }
 
     // Fast retransmission after 3 duplicate acknowledgements.
+    //printf("dup_ack_cnt: %d\n", dup_ack_cnt);
     if (dup_ack_cnt == 3){
-      seq_num = ack.seq_num;
+      seq_num = ntohl(ack.seq_num);
+      dup_ack_cnt = 0;
+      data_len = sizeof(data_pkt.data);
       continue;
     }
 
-    last_ack = ack.seq_num;
+    last_ack = ntohl(ack.seq_num);
+    //printf("seq_num: %d\n", seq_num);
+    //printf("%d %d\n", !(feof(file) && data_len < sizeof(data_pkt.data)), last_ack < seq_num + window_size);
   } while (!(feof(file) && data_len < sizeof(data_pkt.data)));
+  printf("Sender: Transmission ended\n");
   while(last_ack != 0){
     ack = receiveack(sockfd);
-    last_ack = ack.seq_num;
+    last_ack = ntohl(ack.seq_num);
   }
 
 }
