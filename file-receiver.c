@@ -17,6 +17,8 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
     ssize_t last_len = MAX_CHUNK_SIZE + offsetof(data_pkt_t, data);
     ssize_t recv_base = 0;
     uint32_t selective_acks = 0;
+    ssize_t write_offset;
+    int received_ending_pkt = 0;
     do { // Iterate over segments, until last the segment is detected.
       // Receive segment.
       //printf("recv_base: %ld\n", recv_base);
@@ -35,6 +37,12 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
       } 
       printf("Receiver: Received segment %d, size %ld.\n", ntohl(data_pkt.seq_num), len);
       seq_num = ntohl(data_pkt.seq_num);
+      write_offset = seq_num;
+
+      // Check if this is the ending packet of the file
+      if (seq_num < recv_base + window_size){
+        if (len >= 0 && len < sizeof(data_pkt)) received_ending_pkt = 1;
+      }
 
       // Check if the packet is in correct order.
       //if (seq_num < recv_base/* || seq_num >= recv_base + window_size*/) continue;
@@ -45,6 +53,7 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
           recv_base++;
           if (selective_acks != 0) selective_acks = selective_acks >> 1;
         }
+        if (seq_num < recv_base -1) seq_num = recv_base - 1;
         //printf("sel_ack: %d\n", selective_acks);
       } else {
         // Check if the packet is in the valid window.
@@ -54,9 +63,9 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
         } 
       }
       last_len = len;
-
+      
       // Move file pointer to correct place.
-      fseek(file, seq_num * sizeof(data_pkt.data), SEEK_SET);
+      fseek(file, write_offset * sizeof(data_pkt.data), SEEK_SET);
       
       // Write data to file.
       fwrite(data_pkt.data, 1, len - offsetof(data_pkt_t, data), file);
@@ -74,7 +83,10 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
         fprintf(stderr, "Truncated acknowledgement packet.\n");
         exit(EXIT_FAILURE);
       }
-    } while (len == sizeof(data_pkt_t) || recv_base <= seq_num);
+      //printf("recv_seq_num: %d\n", seq_num);
+      //printf("recv_base: %ld\n", recv_base);
+      //printf("received_ending_pkt: %d\n", received_ending_pkt);
+    } while (len == sizeof(data_pkt_t) || recv_base < seq_num + 1 || received_ending_pkt == 0);
 }
 
 int main(int argc, char *argv[]) {
@@ -125,6 +137,7 @@ int main(int argc, char *argv[]) {
   // Clean up and exit.
   close(sockfd);
   fclose(file);
+  printf("Receiver: ending.\n");
 
   return EXIT_SUCCESS;
 }

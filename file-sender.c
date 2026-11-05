@@ -44,7 +44,6 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
   uint32_t dup_ack_cnt = 0;
   uint32_t selective_acks = 0;
   ack_pkt_t ack;
-  //ssize_t ack_len;
   do { // Generate segments from file, until the the end of the file.
     if (selective_acks % 2 == 1){
       seq_num++;
@@ -52,9 +51,15 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
       base++;
       continue;
     }
+    //printf("seq_num: %d\n", seq_num);
+    //printf("base: %d\n", base);
     while(seq_num < base + window_size){
+      if (data_len < sizeof(data_pkt.data)) break;
+
       // Move file pointer to correct place.
       fseek(file, seq_num * sizeof(data_pkt.data), SEEK_SET);
+
+      if (feof(file)) break;
 
       // Prepare data segment.
       data_pkt.seq_num = htonl(seq_num++);
@@ -68,14 +73,10 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
     // Receive acknowledgement.
     ack = receiveack(sockfd);
     //printf("ack.seq_num: %d\n", ntohl(ack.seq_num));
-    
-    // Timeout handling.
-    if (ntohl(ack.seq_num) == 0){
-      printf("Sender: Timeout - No acknowledgement received\n");
-      seq_num = base;
-      data_len = sizeof(data_pkt.data); // To avoid the loop ending when EOF.
-      continue;
-    }
+    //printf("seq_num: %d\n", seq_num);
+
+    // When to stop transmission.
+    if (data_len < sizeof(data_pkt.data) && ntohl(ack.seq_num) >= seq_num && ntohl(ack.seq_num) != 0) break;
 
     selective_acks = ack.selective_acks;
 
@@ -102,15 +103,24 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
       continue;
     }
 
+    // Timeout handling.
+    if (ntohl(ack.seq_num) == 0){
+      printf("Sender: Timeout - No acknowledgement received\n");
+      seq_num = base;
+      data_len = sizeof(data_pkt.data); // To avoid the loop ending when EOF.
+      continue;
+    }
+
     last_ack = ntohl(ack.seq_num);
+    //printf("last_ack: %d\n", last_ack);
     //printf("seq_num: %d\n", seq_num);
     //printf("%d %d\n", !(feof(file) && data_len < sizeof(data_pkt.data)), last_ack < seq_num + window_size);
-  } while (!(feof(file) && data_len < sizeof(data_pkt.data)));
+  } while (1);//(!(feof(file) && data_len < sizeof(data_pkt.data)));
   printf("Sender: Transmission ended\n");
-  while(last_ack != 0){
+  /*while(last_ack != 0){
     ack = receiveack(sockfd);
     last_ack = ntohl(ack.seq_num);
-  }
+  }*/
 
 }
 
@@ -156,6 +166,7 @@ int main(int argc, char *argv[]) {
   // Clean up and exit.
   close(sockfd);
   fclose(file);
+  printf("Sender: ending\n");
 
   return EXIT_SUCCESS;
 }
