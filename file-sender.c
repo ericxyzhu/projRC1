@@ -44,22 +44,37 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
   uint32_t dup_ack_cnt = 0;
   uint32_t selective_acks = 0;
   ack_pkt_t ack;
+  int should_skip = 0;
+
+  // Find file size.
+  fseek(file, 0, SEEK_END);
+  long file_size = ftell(file);
+
   do { // Generate segments from file, until the the end of the file.
-    if (selective_acks % 2 == 1){
-      seq_num++;
-      selective_acks = selective_acks >> 1;
-      base++;
-      continue;
-    }
-    //printf("seq_num: %d\n", seq_num);
-    //printf("base: %d\n", base);
     while(seq_num < base + window_size){
+      //printf("seq_num: %d\n", seq_num);
+      //printf("base: %d\n", base);
+      should_skip = 0;
       if (data_len < sizeof(data_pkt.data)) break;
+
+      //printf("selective_acks: %d\n", selective_acks);
+      // Check if the packet was received before.
+      if (selective_acks % 2 == 1){
+        should_skip = 1;
+      }
+      selective_acks = selective_acks >> 1;
+      if (should_skip){
+        seq_num++;
+        base++;
+        continue;
+      }
 
       // Move file pointer to correct place.
       fseek(file, seq_num * sizeof(data_pkt.data), SEEK_SET);
 
-      if (feof(file)) break;
+      //if (feof(file)) break;
+      // Check if the file pointer is already beyond EOF.
+      if (ftell(file) > file_size) break;
 
       // Prepare data segment.
       data_pkt.seq_num = htonl(seq_num++);
@@ -76,9 +91,11 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
     //printf("seq_num: %d\n", seq_num);
 
     // When to stop transmission.
-    if (data_len < sizeof(data_pkt.data) && ntohl(ack.seq_num) >= seq_num && ntohl(ack.seq_num) != 0) break;
+    //if (data_len < sizeof(data_pkt.data) && ntohl(ack.seq_num) >= seq_num && ntohl(ack.seq_num) != 0) break;
+    fseek(file, ntohl(ack.seq_num) * sizeof(data_pkt.data), SEEK_SET);
+    if (ftell(file) > file_size) break;
 
-    selective_acks = ack.selective_acks;
+    if (ntohl(ack.selective_acks) != 0) selective_acks = ntohl(ack.selective_acks);
 
     // Detect duplicate acknowledgements.
     if (ntohl(ack.seq_num) == last_ack){
@@ -97,6 +114,7 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
     // Fast retransmission after 3 duplicate acknowledgements.
     //printf("dup_ack_cnt: %d\n", dup_ack_cnt);
     if (dup_ack_cnt == 3){
+      printf("Sender: Triple duplicate acknowledgements\n");
       seq_num = ntohl(ack.seq_num);
       dup_ack_cnt = 0;
       data_len = sizeof(data_pkt.data);
@@ -106,7 +124,8 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
     // Timeout handling.
     if (ntohl(ack.seq_num) == 0){
       printf("Sender: Timeout - No acknowledgement received\n");
-      seq_num = base;
+      if (last_ack > 0) seq_num = last_ack;
+      else seq_num = base;
       data_len = sizeof(data_pkt.data); // To avoid the loop ending when EOF.
       continue;
     }

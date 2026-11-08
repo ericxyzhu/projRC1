@@ -19,6 +19,7 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
     uint32_t selective_acks = 0;
     ssize_t write_offset;
     int received_ending_pkt = 0;
+    uint32_t ending_seq_num = 0;
     do { // Iterate over segments, until last the segment is detected.
       // Receive segment.
       //printf("recv_base: %ld\n", recv_base);
@@ -41,7 +42,10 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
 
       // Check if this is the ending packet of the file
       if (seq_num < recv_base + window_size){
-        if (len >= 0 && len < sizeof(data_pkt)) received_ending_pkt = 1;
+        if (len >= 0 && len < sizeof(data_pkt)){
+          received_ending_pkt = 1;
+          ending_seq_num = seq_num;
+        } 
       }
 
       // Check if the packet is in correct order.
@@ -86,7 +90,7 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
       //printf("recv_seq_num: %d\n", seq_num);
       //printf("recv_base: %ld\n", recv_base);
       //printf("received_ending_pkt: %d\n", received_ending_pkt);
-    } while (len == sizeof(data_pkt_t) || recv_base < seq_num + 1 || received_ending_pkt == 0);
+    } while (!(received_ending_pkt == 1 && recv_base > ending_seq_num));//(len == sizeof(data_pkt_t) || recv_base < seq_num + 1 || received_ending_pkt == 0);
 }
 
 int main(int argc, char *argv[]) {
