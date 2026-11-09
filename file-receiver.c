@@ -14,12 +14,12 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
     uint32_t seq_num = 1;
     ack_pkt_t ack_pkt;
     ssize_t len;
-    ssize_t last_len = MAX_CHUNK_SIZE + offsetof(data_pkt_t, data);
+    //ssize_t last_len = MAX_CHUNK_SIZE + offsetof(data_pkt_t, data);
     ssize_t recv_base = 0;
     uint32_t selective_acks = 0;
     ssize_t write_offset;
     int received_ending_pkt = 0;
-    uint32_t ending_seq_num = 0;
+    //uint32_t ending_seq_num = 0;
     do { // Iterate over segments, until last the segment is detected.
       // Receive segment.
       //printf("recv_base: %ld\n", recv_base);
@@ -30,11 +30,11 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
           recvfrom(sockfd, &data_pkt, sizeof(data_pkt), 0,
                   (struct sockaddr *)&src_addr, &(socklen_t){sizeof(src_addr)});
       if (len == -1){
-        if (last_len == MAX_CHUNK_SIZE + offsetof(data_pkt_t, data)){
+        if (!received_ending_pkt){
           remove(file_name);
           exit(EXIT_FAILURE);
         }
-        continue;
+        break;
       } 
       printf("Receiver: Received segment %d, size %ld.\n", ntohl(data_pkt.seq_num), len);
       seq_num = ntohl(data_pkt.seq_num);
@@ -44,7 +44,7 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
       if (seq_num < recv_base + window_size){
         if (len >= 0 && len < sizeof(data_pkt)){
           received_ending_pkt = 1;
-          ending_seq_num = seq_num;
+          //ending_seq_num = seq_num;
         } 
       }
 
@@ -66,7 +66,7 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
           selective_acks = selective_acks | (1<<pos);
         } 
       }
-      last_len = len;
+      //last_len = len;
       
       // Move file pointer to correct place.
       fseek(file, write_offset * sizeof(data_pkt.data), SEEK_SET);
@@ -90,7 +90,7 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
       //printf("recv_seq_num: %d\n", seq_num);
       //printf("recv_base: %ld\n", recv_base);
       //printf("received_ending_pkt: %d\n", received_ending_pkt);
-    } while (!(received_ending_pkt == 1 && recv_base > ending_seq_num));//(len == sizeof(data_pkt_t) || recv_base < seq_num + 1 || received_ending_pkt == 0);
+    } while (1);//(!(received_ending_pkt == 1 && recv_base > ending_seq_num));//(len == sizeof(data_pkt_t) || recv_base < seq_num + 1 || received_ending_pkt == 0);
 }
 
 int main(int argc, char *argv[]) {
