@@ -52,7 +52,7 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
       //if (seq_num < recv_base/* || seq_num >= recv_base + window_size*/) continue;
       if (seq_num == recv_base){
         recv_base++;
-        if (selective_acks != 0) selective_acks = selective_acks >> 1;
+        //if (selective_acks != 0) selective_acks = selective_acks >> 1;
         while (selective_acks % 2 == 1){
           recv_base++;
           if (selective_acks != 0) selective_acks = selective_acks >> 1;
@@ -62,7 +62,7 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
       } else {
         // Check if the packet is in the valid window.
         if (seq_num > recv_base && seq_num < recv_base + window_size){
-          int pos = seq_num - recv_base;
+          int pos = seq_num - recv_base - 1;
           selective_acks = selective_acks | (1<<pos);
         } 
       }

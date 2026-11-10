@@ -44,7 +44,7 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
   uint32_t dup_ack_cnt = 0;
   uint32_t selective_acks = 0;
   ack_pkt_t ack;
-  int should_skip = 0;
+  //int should_skip = 0;
 
   // Find file size.
   fseek(file, 0, SEEK_END);
@@ -54,20 +54,8 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
     while(seq_num < base + window_size){
       //printf("seq_num: %d\n", seq_num);
       //printf("base: %d\n", base);
-      should_skip = 0;
-      if (data_len < sizeof(data_pkt.data)) break;
 
       //printf("selective_acks: %d\n", selective_acks);
-      // Check if the packet was received before.
-      if (selective_acks % 2 == 1){
-        should_skip = 1;
-      }
-      selective_acks = selective_acks >> 1;
-      if (should_skip){
-        seq_num++;
-        base++;
-        continue;
-      }
 
       // Move file pointer to correct place.
       fseek(file, seq_num * sizeof(data_pkt.data), SEEK_SET);
@@ -84,6 +72,25 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
 
       // Send segment.
       sendsegment(srv_addr, sockfd, data_pkt, data_len);
+
+      //should_skip = 0;
+      //if (data_len < sizeof(data_pkt.data)) break;
+
+      // Check if the packet was received before.
+      /*if (selective_acks % 2 == 1){
+        should_skip = 1;
+      }
+      selective_acks = selective_acks >> 1;
+      if (should_skip){
+        seq_num++;
+        base++;
+        continue;
+      }*/
+      while (selective_acks % 2 == 1){
+        seq_num++;
+        base++;
+        selective_acks = selective_acks >> 1;
+      }
     }
     // Receive acknowledgement.
     ack = receiveack(sockfd);
@@ -117,7 +124,7 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
       printf("Sender: Triple duplicate acknowledgements\n");
       seq_num = ntohl(ack.seq_num);
       dup_ack_cnt = 0;
-      data_len = sizeof(data_pkt.data);
+      //data_len = sizeof(data_pkt.data);
       continue;
     }
 
@@ -126,7 +133,7 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
       printf("Sender: Timeout - No acknowledgement received\n");
       if (last_ack > 0) seq_num = last_ack;
       else seq_num = base;
-      data_len = sizeof(data_pkt.data); // To avoid the loop ending when EOF.
+      //data_len = sizeof(data_pkt.data); // To avoid the loop ending when EOF.
       continue;
     }
 
