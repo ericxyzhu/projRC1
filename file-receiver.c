@@ -26,6 +26,7 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
       //printf("seq_num: %d\n", seq_num);
       struct sockaddr_in src_addr;
       data_pkt_t data_pkt;
+      
       len =
           recvfrom(sockfd, &data_pkt, sizeof(data_pkt), 0,
                   (struct sockaddr *)&src_addr, &(socklen_t){sizeof(src_addr)});
@@ -77,12 +78,12 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
       // Prepare ackowledgement.
       ack_pkt.seq_num = htonl(recv_base);
       ack_pkt.selective_acks = htonl(selective_acks);
-
+      
       // Send acknowledgement.
       ssize_t sent_len =
           sendto(sockfd, &ack_pkt, sizeof(ack_pkt), 0,
                 (struct sockaddr *)&src_addr, sizeof(src_addr));
-      printf("Receiver: Sending acknowledgement seq_num %d.\n", ntohl(ack_pkt.seq_num));
+      printf("Receiver: Sending acknowledgement seq_num %d, sel_ack %d.\n", ntohl(ack_pkt.seq_num), ntohl(ack_pkt.selective_acks));
       if (sent_len != sizeof(ack_pkt)) {
         fprintf(stderr, "Truncated acknowledgement packet.\n");
         exit(EXIT_FAILURE);

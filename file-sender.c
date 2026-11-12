@@ -44,7 +44,7 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
   uint32_t dup_ack_cnt = 0;
   uint32_t selective_acks = 0;
   ack_pkt_t ack;
-  //int should_skip = 0;
+  int should_skip = 0;
 
   // Find file size.
   fseek(file, 0, SEEK_END);
@@ -73,7 +73,7 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
       // Send segment.
       sendsegment(srv_addr, sockfd, data_pkt, data_len);
 
-      //should_skip = 0;
+      should_skip = 0;
       //if (data_len < sizeof(data_pkt.data)) break;
 
       // Check if the packet was received before.
@@ -86,11 +86,15 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
         base++;
         continue;
       }*/
+
       while (selective_acks % 2 == 1){
         seq_num++;
         base++;
         selective_acks = selective_acks >> 1;
+        should_skip = 1;
       }
+      //printf("%d\n", selective_acks);
+      if (should_skip) break;
     }
     // Receive acknowledgement.
     ack = receiveack(sockfd);
