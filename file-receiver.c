@@ -14,16 +14,13 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
     uint32_t seq_num = 1;
     ack_pkt_t ack_pkt;
     ssize_t len;
-    //ssize_t last_len = MAX_CHUNK_SIZE + offsetof(data_pkt_t, data);
     ssize_t recv_base = 0;
     uint32_t selective_acks = 0;
     ssize_t write_offset;
     int received_ending_pkt = 0;
-    //uint32_t ending_seq_num = 0;
+
     do { // Iterate over segments, until last the segment is detected.
       // Receive segment.
-      //printf("recv_base: %ld\n", recv_base);
-      //printf("seq_num: %d\n", seq_num);
       struct sockaddr_in src_addr;
       data_pkt_t data_pkt;
       
@@ -45,21 +42,17 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
       if (seq_num < recv_base + window_size){
         if (len >= 0 && len < sizeof(data_pkt)){
           received_ending_pkt = 1;
-          //ending_seq_num = seq_num;
         } 
       }
 
       // Check if the packet is in correct order.
-      //if (seq_num < recv_base/* || seq_num >= recv_base + window_size*/) continue;
       if (seq_num == recv_base){
         recv_base++;
-        //if (selective_acks != 0) selective_acks = selective_acks >> 1;
         while (selective_acks % 2 == 1){
           recv_base++;
           if (selective_acks != 0) selective_acks = selective_acks >> 1;
         }
         if (seq_num < recv_base -1) seq_num = recv_base - 1;
-        //printf("sel_ack: %d\n", selective_acks);
       } else {
         // Check if the packet is in the valid window.
         if (seq_num > recv_base && seq_num < recv_base + window_size){
@@ -67,7 +60,6 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
           selective_acks = selective_acks | (1<<pos);
         } 
       }
-      //last_len = len;
       
       // Move file pointer to correct place.
       fseek(file, write_offset * sizeof(data_pkt.data), SEEK_SET);
@@ -88,10 +80,8 @@ void receive_file(FILE *file, int sockfd, char *file_name, int window_size){
         fprintf(stderr, "Truncated acknowledgement packet.\n");
         exit(EXIT_FAILURE);
       }
-      //printf("recv_seq_num: %d\n", seq_num);
-      //printf("recv_base: %ld\n", recv_base);
-      //printf("received_ending_pkt: %d\n", received_ending_pkt);
-    } while (1);//(!(received_ending_pkt == 1 && recv_base > ending_seq_num));//(len == sizeof(data_pkt_t) || recv_base < seq_num + 1 || received_ending_pkt == 0);
+
+    } while (1);
 }
 
 int main(int argc, char *argv[]) {

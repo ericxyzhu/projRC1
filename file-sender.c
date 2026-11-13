@@ -17,7 +17,6 @@ void sendsegment(struct sockaddr_in srv_addr, int sockfd, data_pkt_t data_pkt, i
     fprintf(stderr, "Truncated packet.\n");
     exit(EXIT_FAILURE);
   }  
-  //sleep(1);
 }
 
 ack_pkt_t receiveack(int sockfd){
@@ -30,7 +29,6 @@ ack_pkt_t receiveack(int sockfd){
     ack_pkt.seq_num = ntohl(0);
     ack_pkt.selective_acks = ntohl(0);
   }
-  //if (ack_len != -1)
   printf("Sender: Received acknowledgement seq_num %d, size %ld, sel_acks %d.\n", ntohl(ack_pkt.seq_num), ack_len, ntohl(ack_pkt.selective_acks));
   return ack_pkt;
 }
@@ -52,15 +50,10 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
 
   do { // Generate segments from file, until the the end of the file.
     while(seq_num < base + window_size){
-      //printf("seq_num: %d\n", seq_num);
-      //printf("base: %d\n", base);
-
-      //printf("selective_acks: %d\n", selective_acks);
-
+      
       // Move file pointer to correct place.
       fseek(file, seq_num * sizeof(data_pkt.data), SEEK_SET);
 
-      //if (feof(file)) break;
       // Check if the file pointer is already beyond EOF.
       if (ftell(file) > file_size) break;
 
@@ -73,39 +66,25 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
       // Send segment.
       sendsegment(srv_addr, sockfd, data_pkt, data_len);
 
+      // When it's fast retransmit.
       should_skip = 0;
-      //if (data_len < sizeof(data_pkt.data)) break;
-
-      // Check if the packet was received before.
-      /*if (selective_acks % 2 == 1){
-        should_skip = 1;
-      }
-      selective_acks = selective_acks >> 1;
-      if (should_skip){
-        seq_num++;
-        base++;
-        continue;
-      }*/
-
       while (selective_acks % 2 == 1){
         seq_num++;
         base++;
         selective_acks = selective_acks >> 1;
         should_skip = 1;
       }
-      //printf("%d\n", selective_acks);
       if (should_skip) break;
     }
+
     // Receive acknowledgement.
     ack = receiveack(sockfd);
-    //printf("ack.seq_num: %d\n", ntohl(ack.seq_num));
-    //printf("seq_num: %d\n", seq_num);
 
     // When to stop transmission.
-    //if (data_len < sizeof(data_pkt.data) && ntohl(ack.seq_num) >= seq_num && ntohl(ack.seq_num) != 0) break;
     fseek(file, ntohl(ack.seq_num) * sizeof(data_pkt.data), SEEK_SET);
     if (ftell(file) > file_size) break;
 
+    // Get new selective acknowledgement.
     if (ntohl(ack.selective_acks) != 0) selective_acks = ntohl(ack.selective_acks);
 
     // Detect duplicate acknowledgements.
@@ -117,18 +96,15 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
     }
 
     // Advance sending window.
-    //printf("%d %d\n", ntohl(ack.seq_num), base);
     if (ntohl(ack.seq_num) >= base + 1){
       base++;
     }
 
     // Fast retransmission after 3 duplicate acknowledgements.
-    //printf("dup_ack_cnt: %d\n", dup_ack_cnt);
     if (dup_ack_cnt == 3){
       printf("Sender: Triple duplicate acknowledgements\n");
       seq_num = ntohl(ack.seq_num);
       dup_ack_cnt = 0;
-      //data_len = sizeof(data_pkt.data);
       continue;
     }
 
@@ -137,21 +113,16 @@ void sendfile(FILE *file, struct sockaddr_in srv_addr, int sockfd, int window_si
       printf("Sender: Timeout - No acknowledgement received\n");
       if (last_ack > 0) seq_num = last_ack;
       else seq_num = base;
-      //data_len = sizeof(data_pkt.data); // To avoid the loop ending when EOF.
       continue;
     }
 
+    // Save the last acknowledgement sequence number for duplicate checking.
     last_ack = ntohl(ack.seq_num);
-    //printf("last_ack: %d\n", last_ack);
-    //printf("seq_num: %d\n", seq_num);
-    //printf("%d %d\n", !(feof(file) && data_len < sizeof(data_pkt.data)), last_ack < seq_num + window_size);
-  } while (1);//(!(feof(file) && data_len < sizeof(data_pkt.data)));
-  printf("Sender: Transmission ended\n");
-  /*while(last_ack != 0){
-    ack = receiveack(sockfd);
-    last_ack = ntohl(ack.seq_num);
-  }*/
+    
+  } while (1);
 
+  printf("Sender: Transmission ended\n");
+  
 }
 
 int main(int argc, char *argv[]) {
